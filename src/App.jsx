@@ -1,43 +1,58 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Page from './Page.jsx'
 import Credit from './Credit.jsx'
-import { bodyClass, bodyStyle, scripts } from './legacy.js'
-
-// The original page scripts expect to run while the page loads: replay DOMContentLoaded / load for them.
-const shimReady = () => {
-  const d = document.addEventListener.bind(document), w = window.addEventListener.bind(window)
-  document.addEventListener = (t, f, o) => (t === 'DOMContentLoaded' ? setTimeout(() => f(new Event(t)), 0) : d(t, f, o))
-  window.addEventListener = (t, f, o) => (t === 'load' || t === 'DOMContentLoaded' ? setTimeout(() => f(new Event(t)), 0) : w(t, f, o))
-  return () => { document.addEventListener = d; window.addEventListener = w }
-}
-const run = (s) =>
-  new Promise((resolve) => {
-    const el = document.createElement('script')
-    if (s.src) { el.src = s.src.startsWith('http') || s.src.startsWith('/') ? s.src : '/' + s.src; el.async = false; el.onload = el.onerror = resolve }
-    else el.text = s.code
-    document.body.appendChild(el)
-    if (!s.src) resolve()
-  })
 
 export default function App() {
-  const started = useRef(false)
+  const [tapped, setTapped] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [gone, setGone] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const video = useRef(null)
+  const music = useRef(null)
+
   useEffect(() => {
-    if (started.current) return
-    started.current = true
-    if (bodyClass) document.body.className = bodyClass
-    if (bodyStyle) document.body.style.cssText = bodyStyle
-    const restore = shimReady()
-    ;(async () => {
-      for (const s of scripts) await run(s)
-      setTimeout(restore, 500)
-    })()
-  }, [])
+    document.body.classList.toggle('locked', !open)
+    if (!open) return
+    const t = setTimeout(() => setGone(true), 1350)
+    return () => clearTimeout(t)
+  }, [open])
+
+  // fade each block up as it scrolls into view
+  useEffect(() => {
+    if (!open) return
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in-view'); io.unobserve(e.target) } }),
+      { threshold: 0.15 },
+    )
+    document.querySelectorAll('.reveal').forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [open])
+
+  const start = () => {
+    setTapped(true)
+    // if the film cannot play, do not trap the guest on the cover
+    video.current.play().catch(() => setOpen(true))
+    music.current.play().catch(() => {})
+  }
+  const toggleMusic = () => (music.current.paused ? music.current.play().catch(() => {}) : music.current.pause())
+
   return (
     <>
-      <Page />
-      <div style={{ background: '#5A1020', padding: '14px 0 26px', textAlign: 'center', fontSize: 10, letterSpacing: '.28em', textTransform: 'uppercase', color: '#FAECD8', fontFamily: "sans-serif" }}>
-        <Credit />
-      </div>
+      {!gone && (
+        <div id="gate" className={open ? 'fading' : ''}>
+          <video ref={video} id="envelope-video" src="/assets/video/envelope-opening.mp4" poster="/assets/video/envelope-opening-poster.jpg" muted playsInline preload="auto" onEnded={() => setOpen(true)} />
+          {!tapped && <button id="open-btn" onClick={start}>Open Invitation</button>}
+        </div>
+      )}
+
+      <Page open={open} />
+
+      <footer className="credit"><Credit /></footer>
+
+      <button id="music-toggle" className={`${open ? 'show' : ''} ${playing ? '' : 'muted'}`} onClick={toggleMusic} aria-label="Toggle music" aria-pressed={playing}>
+        <span className="bar" /><span className="bar" /><span className="bar" />
+      </button>
+      <audio ref={music} id="bg-music" loop preload="none" src="/assets/audio/nikkah-song.mp3" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
     </>
   )
 }
